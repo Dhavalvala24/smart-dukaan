@@ -1,0 +1,411 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated shop owner profile and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "activeShopId": { "type": "string", "maxLength": 128 },
+        "language": { "type": "string", "enum": ["en", "hi", "gu"], "maxLength": 8 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "language", "createdAt", "updatedAt"]
+    },
+    "Shop": {
+      "title": "Shop",
+      "description": "Indian retail store profile, GST settings, and UPI configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "storeType": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "pincode": { "type": "string", "maxLength": 12 },
+        "gstEnabled": { "type": "boolean" },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "defaultGstRate": { "type": "number" },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "upiMerchantName": { "type": "string", "maxLength": 120 },
+        "invoicePrefix": { "type": "string", "maxLength": 16 },
+        "invoiceCounter": { "type": "number" },
+        "receiptFooter": { "type": "string", "maxLength": 240 },
+        "whatsappTemplate": { "type": "string", "maxLength": 500 },
+        "setupComplete": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "ownerName",
+        "gstEnabled",
+        "invoicePrefix",
+        "invoiceCounter",
+        "setupComplete",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category within a shop.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 200 },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "ownerId", "name", "isDefault", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Store inventory item with pricing in paise, unit, GST, and stock thresholds.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 60 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "purchasePricePaise": { "type": "number" },
+        "sellingPricePaise": { "type": "number" },
+        "mrpPaise": { "type": "number" },
+        "unit": {
+          "type": "string",
+          "enum": ["KG", "G", "Litre", "ML", "PCS", "Packet", "Box", "Bottle", "Dozen", "Bundle"],
+          "maxLength": 20
+        },
+        "currentStock": { "type": "number" },
+        "minStock": { "type": "number" },
+        "gstRate": { "type": "number" },
+        "hsn": { "type": "string", "maxLength": 20 },
+        "expiryDate": { "type": "string", "maxLength": 20 },
+        "description": { "type": "string", "maxLength": 400 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shopId",
+        "ownerId",
+        "name",
+        "categoryName",
+        "purchasePricePaise",
+        "sellingPricePaise",
+        "mrpPaise",
+        "unit",
+        "currentStock",
+        "minStock",
+        "gstRate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Shop customer profile and Udhaar credit balance.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "outstandingPaise": { "type": "number" },
+        "totalPurchasesPaise": { "type": "number" },
+        "totalBills": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shopId",
+        "ownerId",
+        "name",
+        "outstandingPaise",
+        "totalPurchasesPaise",
+        "totalBills",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "POS sale invoice with GST breakdown, line items, and payment status.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "hour": { "type": "number" },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 20 },
+        "status": {
+          "type": "string",
+          "enum": ["paid", "partial", "unpaid", "cancelled", "held"],
+          "maxLength": 20
+        },
+        "items": { "type": "array" },
+        "itemCount": { "type": "number" },
+        "subtotalPaise": { "type": "number" },
+        "itemDiscountPaise": { "type": "number" },
+        "overallDiscountPaise": { "type": "number" },
+        "taxablePaise": { "type": "number" },
+        "cgstPaise": { "type": "number" },
+        "sgstPaise": { "type": "number" },
+        "igstPaise": { "type": "number" },
+        "totalGstPaise": { "type": "number" },
+        "grandTotalPaise": { "type": "number" },
+        "paidPaise": { "type": "number" },
+        "balanceDuePaise": { "type": "number" },
+        "estimatedCostPaise": { "type": "number" },
+        "estimatedProfitPaise": { "type": "number" },
+        "paymentMode": {
+          "type": "string",
+          "enum": ["cash", "upi", "credit", "split", "other"],
+          "maxLength": 20
+        },
+        "cashPaidPaise": { "type": "number" },
+        "upiPaidPaise": { "type": "number" },
+        "creditPaise": { "type": "number" },
+        "otherPaidPaise": { "type": "number" },
+        "upiRef": { "type": "string", "maxLength": 80 },
+        "isInterstate": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shopId",
+        "ownerId",
+        "invoiceNumber",
+        "dateKey",
+        "hour",
+        "customerName",
+        "status",
+        "items",
+        "itemCount",
+        "subtotalPaise",
+        "itemDiscountPaise",
+        "overallDiscountPaise",
+        "taxablePaise",
+        "cgstPaise",
+        "sgstPaise",
+        "igstPaise",
+        "totalGstPaise",
+        "grandTotalPaise",
+        "paidPaise",
+        "balanceDuePaise",
+        "estimatedCostPaise",
+        "estimatedProfitPaise",
+        "paymentMode",
+        "cashPaidPaise",
+        "upiPaidPaise",
+        "creditPaise",
+        "otherPaidPaise",
+        "isInterstate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Payment collection record linked to an invoice or customer Udhaar settlement.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "amountPaise": { "type": "number" },
+        "mode": { "type": "string", "enum": ["cash", "upi", "credit", "other"], "maxLength": 20 },
+        "receivedPaise": { "type": "number" },
+        "changePaise": { "type": "number" },
+        "reference": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["confirmed", "manual_upi_confirmed", "pending"], "maxLength": 30 },
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shopId",
+        "ownerId",
+        "customerName",
+        "amountPaise",
+        "mode",
+        "status",
+        "dateKey",
+        "createdAt"
+      ]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Stock audit log for sales, purchases, adjustments, and invoice cancellations.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "maxLength": 140 },
+        "type": {
+          "type": "string",
+          "enum": ["sale", "purchase", "stock_in", "stock_out", "adjustment", "return", "cancel_restore"],
+          "maxLength": 24
+        },
+        "quantityDelta": { "type": "number" },
+        "previousStock": { "type": "number" },
+        "newStock": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 20 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shopId",
+        "ownerId",
+        "productId",
+        "productName",
+        "type",
+        "quantityDelta",
+        "previousStock",
+        "newStock",
+        "unit",
+        "dateKey",
+        "createdAt"
+      ]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Shop operating expense entry.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amountPaise": { "type": "number" },
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "upi", "bank", "other"], "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "receiptRef": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shopId",
+        "ownerId",
+        "name",
+        "category",
+        "amountPaise",
+        "dateKey",
+        "paymentMethod",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailySummary": {
+      "title": "DailySummary",
+      "description": "Pre-aggregated daily sales, collections, profit, and expenses for fast dashboard queries.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "grossSalesPaise": { "type": "number" },
+        "netSalesPaise": { "type": "number" },
+        "discountsPaise": { "type": "number" },
+        "gstPaise": { "type": "number" },
+        "estimatedProfitPaise": { "type": "number" },
+        "billCount": { "type": "number" },
+        "itemsSold": { "type": "number" },
+        "cashCollectedPaise": { "type": "number" },
+        "upiCollectedPaise": { "type": "number" },
+        "creditSalesPaise": { "type": "number" },
+        "otherCollectedPaise": { "type": "number" },
+        "expensesPaise": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shopId",
+        "ownerId",
+        "dateKey",
+        "grossSalesPaise",
+        "netSalesPaise",
+        "discountsPaise",
+        "gstPaise",
+        "estimatedProfitPaise",
+        "billCount",
+        "itemsSold",
+        "cashCollectedPaise",
+        "upiCollectedPaise",
+        "creditSalesPaise",
+        "otherCollectedPaise",
+        "expensesPaise",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account and active shop selection."
+    },
+    "/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/Shop" },
+      "description": "Shop profile owned by a single verified shopkeeper."
+    },
+    "/shops/{shopId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Shop product categories."
+    },
+    "/shops/{shopId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Shop product catalog and stock levels."
+    },
+    "/shops/{shopId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Shop customers and Udhaar outstanding balances."
+    },
+    "/shops/{shopId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "POS bills, held drafts, and finalized GST invoices."
+    },
+    "/shops/{shopId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Immutable payment audit ledger for cash, UPI, and Udhaar collections."
+    },
+    "/shops/{shopId}/inventory_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Immutable stock movement audit log."
+    },
+    "/shops/{shopId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Shop operating expenses."
+    },
+    "/shops/{shopId}/daily_summaries/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailySummary" },
+      "description": "Indexed daily KPI summary documents."
+    }
+  }
+}

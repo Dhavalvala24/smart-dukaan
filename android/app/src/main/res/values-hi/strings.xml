@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">स्मार्ट दुकान</string>
+    <string name="app_tagline">आपकी दुकान। आपका व्यापार। आपका नियंत्रण।</string>
+    <string name="nav_dashboard">होम</string>
+    <string name="nav_billing">बिलिंग</string>
+    <string name="nav_products">उत्पाद</string>
+    <string name="nav_customers">ग्राहक</string>
+    <string name="nav_more">अन्य</string>
+    <string name="login_title">स्मार्ट दुकान में लॉगिन करें</string>
+    <string name="continue_with_google">Google से जारी रखें</string>
+    <string name="or_use_mobile_otp">या मोबाइल OTP से लॉगिन करें</string>
+    <string name="send_otp">OTP भेजें</string>
+    <string name="verify_otp">OTP सत्यापित करें</string>
+    <string name="shop_setup_title">अपनी दुकान सेटअप करें</string>
+    <string name="complete_setup">सेटअप पूरा करें</string>
+    <string name="todays_sales">बिक्री सारांश</string>
+    <string name="cash_collection">नकद</string>
+    <string name="upi_collection">UPI</string>
+    <string name="credit_sales">उधार</string>
+    <string name="other_collection">अन्य</string>
+    <string name="new_bill">नया बिल</string>
+    <string name="add_product">उत्पाद जोड़ें</string>
+    <string name="add_customer">ग्राहक जोड़ें</string>
+    <string name="scan_barcode">बारकोड स्कैन</string>
+    <string name="checkout">भुगतान करें</string>
+    <string name="hold_bill">बिल होल्ड करें</string>
+    <string name="empty_products">अभी कोई उत्पाद नहीं जोड़ा गया है। पहला उत्पाद जोड़ने के लिए + दबाएं।</string>
+    <string name="empty_customers">अभी कोई ग्राहक नहीं है। वॉक-इन बिलिंग हमेशा उपलब्ध है।</string>
+</resources>

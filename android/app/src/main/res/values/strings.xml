@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Smart Dukaan</string>
+    <string name="app_tagline">Your Store. Your Business. Your Control.</string>
+    <string name="nav_dashboard">Home</string>
+    <string name="nav_billing">Billing</string>
+    <string name="nav_products">Products</string>
+    <string name="nav_customers">Customers</string>
+    <string name="nav_more">More</string>
+    <string name="login_title">Sign in to Smart Dukaan</string>
+    <string name="continue_with_google">Continue with Google</string>
+    <string name="or_use_mobile_otp">OR SIGN IN WITH MOBILE OTP</string>
+    <string name="google_web_client_id" translatable="false">306116115906-6qgdksgcgfq87bh46qlivtdlctu56ns1.apps.googleusercontent.com</string>
+    <string name="send_otp">Send OTP</string>
+    <string name="verify_otp">Verify OTP</string>
+    <string name="shop_setup_title">Setup Your Shop</string>
+    <string name="complete_setup">Complete Setup</string>
+    <string name="todays_sales">Sales Summary</string>
+    <string name="cash_collection">Cash</string>
+    <string name="upi_collection">UPI</string>
+    <string name="credit_sales">Udhaar</string>
+    <string name="other_collection">Other</string>
+    <string name="new_bill">New Bill</string>
+    <string name="add_product">Add Product</string>
+    <string name="add_customer">Add Customer</string>
+    <string name="scan_barcode">Scan Barcode</string>
+    <string name="checkout">Proceed to Payment</string>
+    <string name="hold_bill">Hold Bill</string>
+    <string name="empty_products">No products added yet. Tap + to add your first item.</string>
+    <string name="empty_customers">No customers added yet. Walk-in billing is always available.</string>
+</resources>

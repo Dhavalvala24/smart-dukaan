@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">સ્માર્ટ દુકાન</string>
+    <string name="app_tagline">તમારી દુકાન. તમારો વ્યવસાય. તમારું નિયંત્રણ.</string>
+    <string name="nav_dashboard">હોમ</string>
+    <string name="nav_billing">બિલિંગ</string>
+    <string name="nav_products">પ્રોડક્ટ્સ</string>
+    <string name="nav_customers">ગ્રાહકો</string>
+    <string name="nav_more">વધુ</string>
+    <string name="login_title">સ્માર્ટ દુકાનમાં લોગિન કરો</string>
+    <string name="continue_with_google">Google વડે ચાલુ રાખો</string>
+    <string name="or_use_mobile_otp">અથવા મોબાઈલ OTP વડે લોગિન કરો</string>
+    <string name="send_otp">OTP મોકલો</string>
+    <string name="verify_otp">OTP ચકાસો</string>
+    <string name="shop_setup_title">તમારી દુકાન સેટઅપ કરો</string>
+    <string name="complete_setup">સેટઅપ પૂર્ણ કરો</string>
+    <string name="todays_sales">વેચાણ સારાંશ</string>
+    <string name="cash_collection">રોકડ</string>
+    <string name="upi_collection">UPI</string>
+    <string name="credit_sales">ઉધાર</string>
+    <string name="other_collection">અન્ય</string>
+    <string name="new_bill">નવું બિલ</string>
+    <string name="add_product">પ્રોડક્ટ ઉમેરો</string>
+    <string name="add_customer">ગ્રાહક ઉમેરો</string>
+    <string name="scan_barcode">બારકોડ સ્કેન</string>
+    <string name="checkout">ચુકવણી કરો</string>
+    <string name="hold_bill">બિલ હોલ્ડ કરો</string>
+    <string name="empty_products">હજુ કોઈ પ્રોડક્ટ ઉમેરવામાં આવી નથી. પ્રથમ આઇટમ ઉમેરવા + દબાવો.</string>
+    <string name="empty_customers">હજુ કોઈ ગ્રાહક ઉમેરવામાં આવ્યા નથી. વોક-ઇન બિલિંગ હંમેશા ઉપલબ્ધ છે.</string>
+</resources>
