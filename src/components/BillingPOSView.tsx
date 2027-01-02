@@ -45,6 +45,7 @@ import {
 } from '../utils/money';
 import { playScanBeep } from '../utils/bulkImport';
 import {
+  getBarcodeLookupUrl,
   getQuickBarcodeSearchUrl,
   lookupOpenFoodFactsByBarcode,
 } from '../utils/openFoodFacts';
@@ -365,7 +366,7 @@ export function BillingPOSView({ initialAction, onSaleComplete }: Props) {
         setQuickProdForm((prev) => ({
           ...prev,
           sourceNote:
-            'Not found in open product databases — check QuickBarcodeSearch.com or enter manually.',
+            'Not found automatically across all 3 sites — check QuickBarcodeSearch.com or BarcodeLookup.com, or enter manually.',
         }));
       }
     } catch {
@@ -1326,22 +1327,32 @@ export function BillingPOSView({ initialAction, onSaleComplete }: Props) {
             {quickProdLoading && (
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#15803D]">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Looking up barcode on Open Food Facts...
+                Checking Open Food Facts, QuickBarcodeSearch &amp; BarcodeLookup...
               </div>
             )}
 
             {!quickProdLoading && quickProdForm.sourceNote && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#15803D] bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
                 <span>{quickProdForm.sourceNote}</span>
-                {quickProdForm.sourceNote.includes('QuickBarcodeSearch') && (
-                  <a
-                    href={getQuickBarcodeSearchUrl(quickProdForm.barcode)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-[#172033] underline hover:text-[#15803D] shrink-0"
-                  >
-                    Open site <ExternalLink className="w-3 h-3" />
-                  </a>
+                {quickProdForm.sourceNote.startsWith('Not found') && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <a
+                      href={getQuickBarcodeSearchUrl(quickProdForm.barcode)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-[#172033] underline hover:text-[#15803D]"
+                    >
+                      QuickBarcode <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <a
+                      href={getBarcodeLookupUrl(quickProdForm.barcode)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-[#172033] underline hover:text-[#15803D]"
+                    >
+                      BarcodeLookup <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
                 )}
               </div>
             )}

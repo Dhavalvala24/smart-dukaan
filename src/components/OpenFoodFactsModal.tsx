@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { Product } from '../types/models';
 import {
+  getBarcodeLookupUrl,
   getQuickBarcodeSearchUrl,
   lookupOpenFoodFactsByBarcode,
   searchOpenFoodFacts,
@@ -87,7 +88,7 @@ export function OpenFoodFactsModal({
       } else {
         setResults([]);
         setError(
-          `Barcode "${barcode}" was not found automatically. You can open QuickBarcodeSearch.com directly with this barcode below.`
+          `Barcode "${barcode}" was not found automatically across the 3 lookup sites. You can check QuickBarcodeSearch.com or BarcodeLookup.com directly below.`
         );
       }
     } catch {
@@ -110,8 +111,7 @@ export function OpenFoodFactsModal({
             <div>
               <h3 className="text-base font-bold text-[#172033]">Find Product Online</h3>
               <p className="text-[11px] text-[#64748B]">
-                Searches Open Food Facts, Beauty &amp; Products databases — plus a quick link to
-                QuickBarcodeSearch.com
+                Checks Open Food Facts, QuickBarcodeSearch.com &amp; BarcodeLookup.com in order
               </p>
             </div>
           </div>
@@ -167,7 +167,7 @@ export function OpenFoodFactsModal({
           {loading && (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-[#64748B]">
               <Loader2 className="w-6 h-6 animate-spin text-[#15803D]" />
-              <span className="text-xs font-medium">Searching Open Food Facts...</span>
+              <span className="text-xs font-medium">Checking Open Food Facts, QuickBarcodeSearch &amp; BarcodeLookup...</span>
             </div>
           )}
 
@@ -182,7 +182,16 @@ export function OpenFoodFactsModal({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-[#172033] bg-white border border-amber-300 hover:bg-amber-100 rounded-lg"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  Check on QuickBarcodeSearch.com
+                  QuickBarcodeSearch.com
+                </a>
+                <a
+                  href={getBarcodeLookupUrl(query)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-[#172033] bg-white border border-amber-300 hover:bg-amber-100 rounded-lg"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  BarcodeLookup.com
                 </a>
                 {onManualBarcode && /^\d{4,}$/.test(query.trim()) && (
                   <button
@@ -218,17 +227,28 @@ export function OpenFoodFactsModal({
             <div className="py-10 text-center space-y-3">
               <p className="text-sm font-semibold text-[#172033]">No matching products found</p>
               <p className="text-xs text-[#64748B]">
-                Try a shorter search term, check QuickBarcodeSearch.com, or add the item manually.
+                Try a shorter search term, check QuickBarcodeSearch.com or BarcodeLookup.com, or add the item manually.
               </p>
-              <a
-                href={getQuickBarcodeSearchUrl(query)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#172033] bg-slate-100 hover:bg-slate-200 rounded-lg"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Search on QuickBarcodeSearch.com
-              </a>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <a
+                  href={getQuickBarcodeSearchUrl(query)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#172033] bg-slate-100 hover:bg-slate-200 rounded-lg"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  QuickBarcodeSearch.com
+                </a>
+                <a
+                  href={getBarcodeLookupUrl(query)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#172033] bg-slate-100 hover:bg-slate-200 rounded-lg"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  BarcodeLookup.com
+                </a>
+              </div>
             </div>
           )}
 

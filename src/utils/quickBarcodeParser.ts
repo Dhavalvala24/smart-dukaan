@@ -7,6 +7,8 @@ export interface QuickBarcodeRecord {
   priceRs: string;
   imageUrl: string;
   detailUrl: string;
+  category?: string;
+  source?: string;
 }
 
 const ALLOWED_DETAIL_PREFIX = 'https://quickbarcodesearch.com/product-details/';
@@ -91,6 +93,7 @@ export function parseQuickBarcodeSearchTable(
       priceRs: '',
       imageUrl: '',
       detailUrl,
+      source: 'QuickBarcodeSearch',
     });
 
     if (results.length >= 12) break;
@@ -165,4 +168,79 @@ export function formatTitleCase(text: string): string {
     return clean.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
   }
   return clean;
+}
+
+/**
+ * Safely parse the JSON response returned by the official Barcode Lookup API v3:
+ * https://api.barcodelookup.com/v3/products
+ */
+export function parseBarcodeLookupApiResponse(
+  payload: unknown,
+  fallbackBarcode = ''
+): QuickBarcodeRecord[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const rawProducts = (payload as { products?: unknown }).products;
+  if (!Array.isArray(rawProducts)) return [];
+
+  const results: QuickBarcodeRecord[] = [];
+  for (const item of rawProducts) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+    const barcode = (str(obj.barcode_number, 64) || fallbackBarcode).trim().slice(0, 64);
+    const name = str(obj.title, 140) || str(obj.product_name, 140);
+    const brand = str(obj.brand, 80);
+    const company = str(obj.manufacturer, 140);
+    const specification = str(obj.size, 40) || str(obj.weight, 40);
+    const category = str(obj.category, 140);
+
+    if (!name && !barcode) continue;
+
+    let imageUrl = '';
+    if (Array.isArray(obj.images)) {
+      for (const img of obj.images) {
+        if (typeof img === 'string') {
+          const cleanImg = img.trim();
+          if (cleanImg.startsWith('https://') && cleanImg.length <= 500) {
+            imageUrl = cleanImg;
+            break;
+          }
+        }
+      }
+    }
+
+    let priceRs = '';
+    if (Array.isArray(obj.stores)) {
+      for (const store of obj.stores) {
+        if (!store || typeof store !== 'object') continue;
+        const sObj = store as Record<string, unknown>;
+        const currency = typeof sObj.currency_code === 'string' ? sObj.currency_code.toUpperCase() : '';
+        if (currency === 'INR') {
+          const rawPrice = String(sObj.price ?? '').replace(/[^0-9.]/g, '');
+          if (rawPrice && parseFloat(rawPrice) > 0) {
+            priceRs = rawPrice;
+            break;
+          }
+        }
+      }
+    }
+
+    results.push({
+      barcode,
+      company,
+      brand,
+      name: name || brand || `Product ${barcode}`,
+      specification,
+      priceRs,
+      imageUrl,
+      detailUrl: '',
+      category,
+      source: 'BarcodeLookup.com',
+    });
+
+    if (results.length >= 12) break;
+  }
+
+  return results;
 }

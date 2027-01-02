@@ -838,9 +838,25 @@ export async function download80mmReceiptPDF(shop: Shop, invoice: Invoice): Prom
 }
 
 /**
+ * Normalize a phone number for wa.me links.
+ * Strips non-digits, removes a leading trunk '0' on 11-digit local numbers,
+ * and prefixes India country code '91' for standard 10-digit mobile numbers.
+ */
+export function normalizeWhatsAppPhone(phone?: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  const trimmed = digits.length === 11 && digits.startsWith('0') ? digits.slice(1) : digits;
+  return trimmed.length === 10 ? `91${trimmed}` : trimmed;
+}
+
+/**
  * Build customer-friendly WhatsApp invoice message text.
  */
-export function buildWhatsAppInvoiceMessage(shop: Shop, invoice: Invoice): string {
+export function buildWhatsAppInvoiceMessage(
+  shop: Shop,
+  invoice: Invoice,
+  includePdfNote = true
+): string {
   const itemLines = invoice.items
     .map(
       (i, idx) =>
@@ -872,18 +888,25 @@ export function buildWhatsAppInvoiceMessage(shop: Shop, invoice: Invoice): strin
   if (shop.upiId && invoice.balanceDuePaise > 0) {
     lines.push(`Pay via UPI: ${shop.upiId}`);
   }
-  lines.push('', 'PDF invoice attached.', shop.receiptFooter || 'Thank you for shopping with us!');
+  lines.push('');
+  if (includePdfNote) {
+    lines.push('PDF invoice attached.');
+  }
+  lines.push(shop.receiptFooter || 'Thank you for shopping with us!');
   return lines.join('\n');
 }
 
 export function buildWhatsAppInvoiceUrl(
   shop: Shop,
   invoice: Invoice,
-  phoneOverride?: string
+  phoneOverride?: string,
+  options?: { includePdfNote?: boolean }
 ): string {
-  const rawPhone = (phoneOverride || invoice.customerPhone || '').replace(/\D/g, '');
-  const formattedPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
-  const text = encodeURIComponent(buildWhatsAppInvoiceMessage(shop, invoice));
+  const targetPhone = phoneOverride !== undefined ? phoneOverride : invoice.customerPhone;
+  const formattedPhone = normalizeWhatsAppPhone(targetPhone);
+  const text = encodeURIComponent(
+    buildWhatsAppInvoiceMessage(shop, invoice, options?.includePdfNote ?? true)
+  );
   return formattedPhone
     ? `https://wa.me/${formattedPhone}?text=${text}`
     : `https://wa.me/?text=${text}`;
@@ -947,8 +970,7 @@ export function buildWhatsAppUdhaarReminderUrl(
     .filter(Boolean)
     .join('\n');
 
-  const rawPhone = (customerPhone || '').replace(/\D/g, '');
-  const formattedPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
+  const formattedPhone = normalizeWhatsAppPhone(customerPhone);
   return formattedPhone
     ? `https://wa.me/${formattedPhone}?text=${encodeURIComponent(msg)}`
     : `https://wa.me/?text=${encodeURIComponent(msg)}`;

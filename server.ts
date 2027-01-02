@@ -1,8 +1,10 @@
+import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
   isAllowedQuickBarcodeDetailUrl,
+  parseBarcodeLookupApiResponse,
   parseQuickBarcodeDetailPage,
   parseQuickBarcodeSearchTable,
   type QuickBarcodeRecord,
@@ -12,7 +14,13 @@ const PORT = Number(process.env.PORT) || 3000;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_CACHE_ENTRIES = 500;
 
-const lookupCache = new Map<string, { expiresAt: number; results: QuickBarcodeRecord[] }>();
+interface CachedLookup {
+  expiresAt: number;
+  source: string;
+  results: QuickBarcodeRecord[];
+}
+
+const lookupCache = new Map<string, CachedLookup>();
 
 async function fetchTextWithTimeout(url: string, timeoutMs = 8000): Promise<string | null> {
   const controller = new AbortController();
@@ -35,16 +43,7 @@ async function fetchTextWithTimeout(url: string, timeoutMs = 8000): Promise<stri
   }
 }
 
-async function searchQuickBarcodeServer(rawQuery: string): Promise<QuickBarcodeRecord[]> {
-  const clean = rawQuery.trim().slice(0, 80);
-  if (!clean) return [];
-
-  const cacheKey = clean.toLowerCase();
-  const cached = lookupCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.results;
-  }
-
+async function searchQuickBarcodeServer(clean: string): Promise<QuickBarcodeRecord[]> {
   const searchUrl = `https://quickbarcodesearch.com/search-products?product=${encodeURIComponent(clean)}`;
   const searchHtml = await fetchTextWithTimeout(searchUrl, 8000);
   if (!searchHtml) return [];
@@ -59,16 +58,79 @@ async function searchQuickBarcodeServer(rawQuery: string): Promise<QuickBarcodeR
     }
   }
 
+  return rows;
+}
+
+/**
+ * Site 3 fallback via official Barcode Lookup API v3.
+ * Only called when BARCODE_LOOKUP_API_KEY is configured in server environment
+ * because www.barcodelookup.com blocks automated HTML requests with a Cloudflare challenge.
+ */
+async function searchBarcodeLookupApiServer(clean: string): Promise<QuickBarcodeRecord[]> {
+  const apiKey = (process.env.BARCODE_LOOKUP_API_KEY || '').trim();
+  if (!apiKey) return [];
+
+  const digitsOnly = clean.replace(/[\s-]+/g, '');
+  const isBarcode = /^\d{7,14}$/.test(digitsOnly);
+  const param = isBarcode
+    ? `barcode=${encodeURIComponent(digitsOnly)}`
+    : `search=${encodeURIComponent(clean)}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`https://api.barcodelookup.com/v3/products?${param}&key=${encodeURIComponent(apiKey)}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return [];
+    const data: unknown = await res.json();
+    return parseBarcodeLookupApiResponse(data, isBarcode ? digitsOnly : '');
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchBarcodeSourcesServer(
+  rawQuery: string
+): Promise<{ source: string; results: QuickBarcodeRecord[] }> {
+  const clean = rawQuery.trim().slice(0, 80);
+  if (!clean) return { source: 'none', results: [] };
+
+  const cacheKey = clean.toLowerCase();
+  const cached = lookupCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { source: cached.source, results: cached.results };
+  }
+
+  // Site 2: QuickBarcodeSearch.com
+  let source = 'QuickBarcodeSearch';
+  let results = await searchQuickBarcodeServer(clean);
+
+  // Site 3: BarcodeLookup.com official API v3 (when key is configured on server)
+  if (results.length === 0) {
+    const blResults = await searchBarcodeLookupApiServer(clean);
+    if (blResults.length > 0) {
+      source = 'BarcodeLookup.com';
+      results = blResults;
+    } else {
+      source = 'none';
+    }
+  }
+
   if (lookupCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = lookupCache.keys().next().value;
     if (oldestKey) lookupCache.delete(oldestKey);
   }
   lookupCache.set(cacheKey, {
     expiresAt: Date.now() + CACHE_TTL_MS,
-    results: rows,
+    source,
+    results,
   });
 
-  return rows;
+  return { source, results };
 }
 
 async function startServer() {
@@ -82,11 +144,11 @@ async function startServer() {
     }
 
     try {
-      const results = await searchQuickBarcodeServer(rawQ);
+      const { source, results } = await searchBarcodeSourcesServer(rawQ);
       res.setHeader('Cache-Control', 'public, max-age=300');
-      res.json({ source: 'QuickBarcodeSearch', query: rawQ, results });
+      res.json({ source, query: rawQ, results });
     } catch {
-      res.status(502).json({ error: 'Could not reach QuickBarcodeSearch right now.', results: [] });
+      res.status(502).json({ error: 'Could not reach product lookup services right now.', results: [] });
     }
   });
 

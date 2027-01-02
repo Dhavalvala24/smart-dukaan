@@ -1,7 +1,9 @@
 /**
- * Free standalone Cloudflare Worker proxy for QuickBarcodeSearch.com
+ * Free standalone Cloudflare Worker proxy for QuickBarcodeSearch.com + optional BarcodeLookup.com API v3
  *
  * Deploy free at https://dash.cloudflare.com -> Workers & Pages -> Create Worker -> Paste this code -> Deploy.
+ * Optional Site 3 (BarcodeLookup.com): in the Worker's Settings -> Variables & Secrets, add a Secret named
+ *   BARCODE_LOOKUP_API_KEY
  * Then copy your Worker URL (e.g. https://smart-dukaan-barcode.yourname.workers.dev) and set:
  *   VITE_BARCODE_PROXY_URL=https://smart-dukaan-barcode.yourname.workers.dev
  * in your main Smart Dukaan Cloudflare Pages/Workers environment variables and redeploy.
@@ -65,6 +67,7 @@ function parseSearchTable(html, fallbackBarcode) {
       priceRs: '',
       imageUrl: '',
       detailUrl,
+      source: 'QuickBarcodeSearch',
     });
     if (results.length >= 12) break;
   }
@@ -111,6 +114,60 @@ function parseDetailPage(html, base) {
   return updated;
 }
 
+function parseBarcodeLookupApi(payload, fallbackBarcode) {
+  if (!payload || typeof payload !== 'object' || !Array.isArray(payload.products)) return [];
+  const results = [];
+  for (const obj of payload.products) {
+    if (!obj || typeof obj !== 'object') continue;
+    const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const barcode = (str(obj.barcode_number, 64) || fallbackBarcode).trim().slice(0, 64);
+    const name = str(obj.title, 140) || str(obj.product_name, 140);
+    const brand = str(obj.brand, 80);
+    const company = str(obj.manufacturer, 140);
+    const specification = str(obj.size, 40) || str(obj.weight, 40);
+    const category = str(obj.category, 140);
+    if (!name && !barcode) continue;
+
+    let imageUrl = '';
+    if (Array.isArray(obj.images)) {
+      for (const img of obj.images) {
+        if (typeof img === 'string' && img.trim().startsWith('https://') && img.trim().length <= 500) {
+          imageUrl = img.trim();
+          break;
+        }
+      }
+    }
+
+    let priceRs = '';
+    if (Array.isArray(obj.stores)) {
+      for (const store of obj.stores) {
+        if (store && typeof store === 'object' && String(store.currency_code || '').toUpperCase() === 'INR') {
+          const numeric = String(store.price ?? '').replace(/[^0-9.]/g, '');
+          if (numeric && parseFloat(numeric) > 0) {
+            priceRs = numeric;
+            break;
+          }
+        }
+      }
+    }
+
+    results.push({
+      barcode,
+      company,
+      brand,
+      name: name || brand || `Product ${barcode}`,
+      specification,
+      priceRs,
+      imageUrl,
+      detailUrl: '',
+      category,
+      source: 'BarcodeLookup.com',
+    });
+    if (results.length >= 12) break;
+  }
+  return results;
+}
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
@@ -118,7 +175,7 @@ const CORS_HEADERS = {
 };
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
@@ -133,28 +190,55 @@ export default {
     }
 
     try {
+      let source = 'QuickBarcodeSearch';
+      let results = [];
+
+      // Site 2: QuickBarcodeSearch.com
       const searchRes = await fetch(
         `https://quickbarcodesearch.com/search-products?product=${encodeURIComponent(q)}`,
         { headers: { 'User-Agent': 'SmartDukaanBarcodeProxy/1.0' } }
       );
-      if (!searchRes.ok) {
-        return new Response(JSON.stringify({ source: 'QuickBarcodeSearch', results: [] }), {
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-        });
-      }
-      const searchHtml = await searchRes.text();
-      const results = parseSearchTable(searchHtml, /^\d{4,}$/.test(q) ? q : '');
+      if (searchRes.ok) {
+        const searchHtml = await searchRes.text();
+        results = parseSearchTable(searchHtml, /^\d{4,}$/.test(q) ? q : '');
 
-      if (results.length > 0 && ALLOWED_DETAIL_REGEX.test(results[0].detailUrl)) {
-        const detailRes = await fetch(results[0].detailUrl, {
-          headers: { 'User-Agent': 'SmartDukaanBarcodeProxy/1.0' },
-        });
-        if (detailRes.ok) {
-          results[0] = parseDetailPage(await detailRes.text(), results[0]);
+        if (results.length > 0 && ALLOWED_DETAIL_REGEX.test(results[0].detailUrl)) {
+          const detailRes = await fetch(results[0].detailUrl, {
+            headers: { 'User-Agent': 'SmartDukaanBarcodeProxy/1.0' },
+          });
+          if (detailRes.ok) {
+            results[0] = parseDetailPage(await detailRes.text(), results[0]);
+          }
         }
       }
 
-      return new Response(JSON.stringify({ source: 'QuickBarcodeSearch', query: q, results }), {
+      // Site 3: BarcodeLookup.com official API v3 (only when BARCODE_LOOKUP_API_KEY secret is set)
+      const apiKey = env && typeof env.BARCODE_LOOKUP_API_KEY === 'string'
+        ? env.BARCODE_LOOKUP_API_KEY.trim()
+        : '';
+      if (results.length === 0 && apiKey) {
+        const digitsOnly = q.replace(/[\s-]+/g, '');
+        const isBarcode = /^\d{7,14}$/.test(digitsOnly);
+        const param = isBarcode
+          ? `barcode=${encodeURIComponent(digitsOnly)}`
+          : `search=${encodeURIComponent(q)}`;
+        const blRes = await fetch(
+          `https://api.barcodelookup.com/v3/products?${param}&key=${encodeURIComponent(apiKey)}`,
+          { headers: { Accept: 'application/json' } }
+        );
+        if (blRes.ok) {
+          const blData = await blRes.json();
+          const blResults = parseBarcodeLookupApi(blData, isBarcode ? digitsOnly : '');
+          if (blResults.length > 0) {
+            source = 'BarcodeLookup.com';
+            results = blResults;
+          }
+        }
+      }
+
+      if (results.length === 0) source = 'none';
+
+      return new Response(JSON.stringify({ source, query: q, results }), {
         headers: {
           ...CORS_HEADERS,
           'Content-Type': 'application/json',

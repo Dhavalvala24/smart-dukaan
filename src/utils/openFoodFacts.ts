@@ -16,11 +16,18 @@ export interface OpenFoodFactsProduct {
 }
 
 export const QUICK_BARCODE_SEARCH_URL = 'https://quickbarcodesearch.com/';
+export const BARCODE_LOOKUP_URL = 'https://www.barcodelookup.com/';
 
 export function getQuickBarcodeSearchUrl(queryOrBarcode: string): string {
   const clean = queryOrBarcode.trim();
   if (!clean) return QUICK_BARCODE_SEARCH_URL;
   return `https://quickbarcodesearch.com/search-products?product=${encodeURIComponent(clean)}`;
+}
+
+export function getBarcodeLookupUrl(queryOrBarcode: string): string {
+  const digits = queryOrBarcode.trim().replace(/[\s-]+/g, '');
+  if (!digits || !/^\d{4,18}$/.test(digits)) return BARCODE_LOOKUP_URL;
+  return `https://www.barcodelookup.com/${digits}`;
 }
 
 const OFF_SOURCES = [
@@ -155,11 +162,13 @@ async function fetchBarcodeFromSource(
 }
 
 /**
- * Fallback lookup against https://quickbarcodesearch.com/search-products?product=...
+ * Fallback lookup against:
+ *  - Site 2: https://quickbarcodesearch.com/search-products?product=...
+ *  - Site 3: https://api.barcodelookup.com/v3/products (when BARCODE_LOOKUP_API_KEY is configured server-side)
  * Routes through our proxy (/api/barcode-lookup in dev/Node, or VITE_BARCODE_PROXY_URL
- * pointing to the free Cloudflare Worker proxy in production) to bypass browser CORS.
+ * pointing to the free Cloudflare Worker proxy in production) to avoid CORS & keep keys private.
  */
-async function fetchFromQuickBarcodeSearch(
+async function fetchFromProxyFallback(
   queryOrBarcode: string
 ): Promise<OpenFoodFactsProduct[]> {
   const clean = queryOrBarcode.trim();
@@ -176,7 +185,7 @@ async function fetchFromQuickBarcodeSearch(
     : `/api/barcode-lookup?q=${encodeURIComponent(clean)}`;
 
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 12000);
+  const timer = window.setTimeout(() => controller.abort(), 14000);
   try {
     const res = await fetch(endpoint, { signal: controller.signal });
     if (!res.ok) return [];
@@ -184,8 +193,10 @@ async function fetchFromQuickBarcodeSearch(
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) return [];
 
-    const payload = (await res.json()) as { results?: QuickBarcodeRecord[] };
+    const payload = (await res.json()) as { source?: string; results?: QuickBarcodeRecord[] };
     const rows = Array.isArray(payload.results) ? payload.results : [];
+    const fallbackSource =
+      payload.source && payload.source !== 'none' ? payload.source : 'QuickBarcodeSearch';
 
     return rows
       .map((rec): OpenFoodFactsProduct | null => {
@@ -203,10 +214,9 @@ async function fetchFromQuickBarcodeSearch(
         displayName = displayName.trim().slice(0, 140);
 
         const brand = formatTitleCase(rec.brand || '').slice(0, 80);
-        const categoryName = mapCategory(`${displayName} ${brand} ${rec.company || ''}`).slice(
-          0,
-          60
-        );
+        const categoryName = mapCategory(
+          `${rec.category || ''} ${displayName} ${brand} ${rec.company || ''}`
+        ).slice(0, 60);
         const unit = parseUnit(spec || displayName);
         const imageUrl =
           rec.imageUrl && rec.imageUrl.startsWith('https://') && rec.imageUrl.length <= 500
@@ -221,8 +231,8 @@ async function fetchFromQuickBarcodeSearch(
           categoryName,
           unit,
           imageUrl,
-          rawCategories: rec.company || '',
-          source: 'QuickBarcodeSearch',
+          rawCategories: rec.category || rec.company || '',
+          source: rec.source || fallbackSource,
           mrpRs: rec.priceRs || undefined,
         };
       })
@@ -235,11 +245,10 @@ async function fetchFromQuickBarcodeSearch(
 }
 
 /**
- * Look up a single product by barcode across:
- * 1) Open Food Facts (groceries, snacks, drinks)
- * 2) Open Beauty Facts (cosmetics, soap, shampoo, personal care)
- * 3) Open Products Facts (household, cleaning, general goods)
- * 4) QuickBarcodeSearch.com search-products fallback
+ * Look up a single product by barcode across all 3 sites:
+ * 1) Open Food Facts (+ Open Beauty Facts + Open Products Facts)
+ * 2) QuickBarcodeSearch.com
+ * 3) BarcodeLookup.com (official API v3 via server secret when configured)
  */
 export async function lookupOpenFoodFactsByBarcode(
   barcode: string
@@ -259,10 +268,10 @@ export async function lookupOpenFoodFactsByBarcode(
     }
   }
 
-  const qbsHits = await fetchFromQuickBarcodeSearch(clean);
-  if (qbsHits.length > 0) {
-    barcodeCache.set(clean, qbsHits[0]);
-    return qbsHits[0];
+  const proxyHits = await fetchFromProxyFallback(clean);
+  if (proxyHits.length > 0) {
+    barcodeCache.set(clean, proxyHits[0]);
+    return proxyHits[0];
   }
 
   barcodeCache.set(clean, null);
@@ -320,10 +329,10 @@ export async function searchOpenFoodFacts(
     }
   }
 
-  const qbsHits = await fetchFromQuickBarcodeSearch(clean);
-  if (qbsHits.length > 0) {
-    searchCache.set(cacheKey, qbsHits);
-    return qbsHits;
+  const proxyHits = await fetchFromProxyFallback(clean);
+  if (proxyHits.length > 0) {
+    searchCache.set(cacheKey, proxyHits);
+    return proxyHits;
   }
 
   if (!anyOk) {
