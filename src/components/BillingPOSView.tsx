@@ -4,7 +4,10 @@ import {
   Check,
   Clock,
   CreditCard,
+  ExternalLink,
+  Globe,
   IndianRupee,
+  Loader2,
   Minus,
   PauseCircle,
   Plus,
@@ -20,11 +23,18 @@ import {
 import { useStore } from '../context/StoreContext';
 import {
   createCustomer,
+  createProduct,
   deleteHeldBill,
   finalizeSaleTransaction,
   saveHeldBill,
 } from '../firebase/repository';
-import type { Invoice, PaymentMode, Product } from '../types/models';
+import {
+  PRODUCT_UNITS,
+  type Invoice,
+  type PaymentMode,
+  type Product,
+  type ProductUnit,
+} from '../types/models';
 import { getCategoryImage } from '../utils/assets';
 import { t } from '../utils/i18n';
 import {
@@ -33,6 +43,12 @@ import {
   rupeesToPaise,
   type CartDraftItem,
 } from '../utils/money';
+import { playScanBeep } from '../utils/bulkImport';
+import {
+  getQuickBarcodeSearchUrl,
+  lookupOpenFoodFactsByBarcode,
+} from '../utils/openFoodFacts';
+import { BarcodeScannerModal, type ScanFeedback } from './BarcodeScannerModal';
 
 interface Props {
   initialAction?: string;
@@ -53,7 +69,21 @@ export function BillingPOSView({ initialAction, onSaleComplete }: Props) {
 
   // Modals
   const [showBarcodeModal, setShowBarcodeModal] = useState(initialAction === 'scan');
-  const [barcodeInput, setBarcodeInput] = useState('');
+  const [lastScanFeedback, setLastScanFeedback] = useState<ScanFeedback | null>(null);
+  const [showQuickProductModal, setShowQuickProductModal] = useState(false);
+  const [quickProdLoading, setQuickProdLoading] = useState(false);
+  const [quickProdSaving, setQuickProdSaving] = useState(false);
+  const [quickProdForm, setQuickProdForm] = useState({
+    name: '',
+    barcode: '',
+    brand: '',
+    categoryName: 'Grocery',
+    unit: 'PCS' as ProductUnit,
+    sellingRs: '',
+    stock: '10',
+    imageUrl: '',
+    sourceNote: '',
+  });
   const [showQuickCustomerModal, setShowQuickCustomerModal] = useState(false);
   const [quickCustName, setQuickCustName] = useState('');
   const [quickCustPhone, setQuickCustPhone] = useState('');
@@ -181,20 +211,114 @@ export function BillingPOSView({ initialAction, onSaleComplete }: Props) {
   const handleBarcodeLookup = (code: string) => {
     const clean = code.trim().toLowerCase();
     if (!clean) return;
-    const match = products.find(
-      (p) =>
-        (p.barcode || '').toLowerCase() === clean ||
-        (p.sku || '').toLowerCase() === clean
-    );
-    if (match) {
-      addToCart(match, 1);
-      pushToast(`Added ${match.name}`, 'success');
-      setBarcodeInput('');
-      setShowBarcodeModal(false);
-    } else {
+    const compact = clean.replace(/[\s-]+/g, '');
+    const match =
+      products.find(
+        (p) =>
+          (p.barcode || '').trim().toLowerCase() === clean ||
+          (p.sku || '').trim().toLowerCase() === clean
+      ) ||
+      products.find(
+        (p) =>
+          (p.barcode || '').replace(/[\s-]+/g, '').toLowerCase() === compact ||
+          (p.sku || '').replace(/[\s-]+/g, '').toLowerCase() === compact
+      );
+
+    if (!match) {
+      playScanBeep('error');
+      setLastScanFeedback({
+        code,
+        ok: false,
+        label: `No product found for "${code}"`,
+        sublabel: 'Tap Add to look it up on Open Food Facts',
+        at: Date.now(),
+        actionLabel: 'Look up & Add',
+        onAction: () => {
+          void openQuickAddFromBarcode(code);
+        },
+      });
       pushToast(`No product found for barcode "${code}".`, 'error');
+      return;
     }
+
+    if (match.currentStock <= 0) {
+      playScanBeep('error');
+      setLastScanFeedback({
+        code,
+        ok: false,
+        label: `${match.name} is out of stock`,
+        sublabel: `Barcode: ${code}`,
+        at: Date.now(),
+      });
+      pushToast(`${match.name} is out of stock.`, 'error');
+      return;
+    }
+
+    const existingInCart = cart.find((c) => c.product.id === match.id);
+    if (existingInCart && existingInCart.quantity + 1 > match.currentStock) {
+      playScanBeep('error');
+      setLastScanFeedback({
+        code,
+        ok: false,
+        label: `Stock limit reached (${match.currentStock} ${match.unit})`,
+        sublabel: match.name,
+        at: Date.now(),
+      });
+      pushToast(`Only ${match.currentStock} ${match.unit} available in stock.`, 'info');
+      return;
+    }
+
+    addToCart(match, 1);
+    playScanBeep('success');
+    const nextQty = existingInCart ? Math.round((existingInCart.quantity + 1) * 1000) / 1000 : 1;
+    setLastScanFeedback({
+      code,
+      ok: true,
+      label: `Added ${match.name}`,
+      sublabel: `${formatINR(match.sellingPricePaise)} · Qty in bill: ${nextQty} ${match.unit}`,
+      at: Date.now(),
+    });
+    pushToast(`Added ${match.name} (${nextQty} in bill)`, 'success');
   };
+
+  // Global USB / Bluetooth keyboard-wedge barcode scanner listener
+  const handleBarcodeLookupRef = useRef(handleBarcodeLookup);
+  useEffect(() => {
+    handleBarcodeLookupRef.current = handleBarcodeLookup;
+  });
+
+  useEffect(() => {
+    let buffer = '';
+    let lastKeyTime = 0;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Ignore while modals requiring typing are open or when focus is in a form field
+      if (showPaymentModal || showQuickCustomerModal || showHeldDrawer) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastKeyTime > 80) {
+        buffer = '';
+      }
+      lastKeyTime = now;
+
+      if (e.key === 'Enter' && buffer.length >= 4) {
+        e.preventDefault();
+        const scanned = buffer;
+        buffer = '';
+        handleBarcodeLookupRef.current(scanned);
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        buffer += e.key;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showPaymentModal, showQuickCustomerModal, showHeldDrawer]);
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && search.trim()) {
@@ -210,6 +334,109 @@ export function BillingPOSView({ initialAction, onSaleComplete }: Props) {
         addToCart(filteredProducts[0], 1);
         setSearch('');
       }
+    }
+  };
+
+  const openQuickAddFromBarcode = async (barcode: string) => {
+    setShowBarcodeModal(false);
+    setLastScanFeedback(null);
+    setQuickProdForm({
+      name: '',
+      barcode,
+      brand: '',
+      categoryName: categories[0]?.name || 'Grocery',
+      unit: 'PCS',
+      sellingRs: '',
+      stock: '10',
+      imageUrl: getCategoryImage(categories[0]?.name || 'Grocery'),
+      sourceNote: '',
+    });
+    setShowQuickProductModal(true);
+    setQuickProdLoading(true);
+    try {
+      const hit = await lookupOpenFoodFactsByBarcode(barcode);
+      if (hit) {
+        setQuickProdForm((prev) => ({
+          ...prev,
+          name: hit.name,
+          brand: hit.brand,
+          categoryName: hit.categoryName,
+          unit: hit.unit,
+          sellingRs: prev.sellingRs || hit.mrpRs || '',
+          imageUrl: hit.imageUrl,
+          sourceNote: `Auto-filled from ${hit.source} — enter price & save to add to bill.`,
+        }));
+      } else {
+        setQuickProdForm((prev) => ({
+          ...prev,
+          sourceNote:
+            'Not found in open product databases — check QuickBarcodeSearch.com or enter manually.',
+        }));
+      }
+    } catch {
+      setQuickProdForm((prev) => ({
+        ...prev,
+        sourceNote: 'Could not reach product databases — enter details manually.',
+      }));
+    } finally {
+      setQuickProdLoading(false);
+    }
+  };
+
+  const handleSaveQuickProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeShop || !quickProdForm.name.trim()) return;
+    const sellingPaise = rupeesToPaise(quickProdForm.sellingRs);
+    if (sellingPaise <= 0) {
+      pushToast('Enter a valid selling price.', 'error');
+      return;
+    }
+    setQuickProdSaving(true);
+    try {
+      const catName = quickProdForm.categoryName.trim() || 'Grocery';
+      const catMatch = categories.find((c) => c.name.toLowerCase() === catName.toLowerCase());
+      const stockNum = Math.max(1, parseFloat(quickProdForm.stock) || 1);
+      const imageUrl = quickProdForm.imageUrl || getCategoryImage(catName);
+      const newId = await createProduct(activeShop.id, {
+        name: quickProdForm.name.trim(),
+        barcode: quickProdForm.barcode.trim(),
+        brand: quickProdForm.brand.trim(),
+        categoryId: catMatch?.id || '',
+        categoryName: catName,
+        purchasePricePaise: 0,
+        sellingPricePaise: sellingPaise,
+        mrpPaise: sellingPaise,
+        unit: quickProdForm.unit,
+        currentStock: stockNum,
+        minStock: 5,
+        gstRate: activeShop.defaultGstRate ?? 0,
+        imageUrl,
+      });
+      const createdProd: Product = {
+        id: newId,
+        shopId: activeShop.id,
+        ownerId: activeShop.ownerId,
+        name: quickProdForm.name.trim(),
+        barcode: quickProdForm.barcode.trim(),
+        brand: quickProdForm.brand.trim(),
+        categoryId: catMatch?.id || '',
+        categoryName: catName,
+        purchasePricePaise: 0,
+        sellingPricePaise: sellingPaise,
+        mrpPaise: sellingPaise,
+        unit: quickProdForm.unit,
+        currentStock: stockNum,
+        minStock: 5,
+        gstRate: activeShop.defaultGstRate ?? 0,
+        imageUrl,
+      };
+      addToCart(createdProd, 1);
+      setShowQuickProductModal(false);
+      pushToast(`Saved & added ${createdProd.name} to bill!`, 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not save product.', 'error');
+    } finally {
+      setQuickProdSaving(false);
     }
   };
 
@@ -1069,44 +1296,168 @@ export function BillingPOSView({ initialAction, onSaleComplete }: Props) {
         </div>
       )}
 
-      {/* BARCODE SCANNER MODAL */}
-      {showBarcodeModal && (
+      {/* LIVE CAMERA + USB BARCODE SCANNER MODAL */}
+      <BarcodeScannerModal
+        open={showBarcodeModal}
+        title="Scan Barcode to Add to Bill"
+        continuous
+        lastFeedback={lastScanFeedback}
+        cartItemCount={totals.itemCount}
+        onClose={() => {
+          setShowBarcodeModal(false);
+          setLastScanFeedback(null);
+        }}
+        onScan={handleBarcodeLookup}
+      />
+
+      {/* QUICK ADD PRODUCT FROM OPEN FOOD FACTS DURING BILLING */}
+      {showQuickProductModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-6 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-5 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#172033]">Scan or Enter Barcode</h3>
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-[#15803D]" />
+                <h3 className="text-base font-bold text-[#172033]">Quick Add Product</h3>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowBarcodeModal(false)}
+                onClick={() => setShowQuickProductModal(false)}
                 className="p-1 text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-[#64748B]">
-              Focus the field below and scan with a USB/Bluetooth barcode scanner, or enter an
-              EAN/SKU code manually.
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleBarcodeLookup(barcodeInput);
-              }}
-              className="space-y-3"
-            >
-              <input
-                type="text"
-                autoFocus
-                value={barcodeInput}
-                onChange={(e) => setBarcodeInput(e.target.value)}
-                placeholder="e.g. 8901725121112"
-                className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#15803D]"
-              />
+
+            {quickProdLoading && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#15803D]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Looking up barcode on Open Food Facts...
+              </div>
+            )}
+
+            {!quickProdLoading && quickProdForm.sourceNote && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#15803D] bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                <span>{quickProdForm.sourceNote}</span>
+                {quickProdForm.sourceNote.includes('QuickBarcodeSearch') && (
+                  <a
+                    href={getQuickBarcodeSearchUrl(quickProdForm.barcode)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#172033] underline hover:text-[#15803D] shrink-0"
+                  >
+                    Open site <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveQuickProduct} className="space-y-3">
+              <div className="flex items-center gap-3">
+                {quickProdForm.imageUrl && (
+                  <img
+                    src={quickProdForm.imageUrl}
+                    alt={quickProdForm.name || 'Product'}
+                    referrerPolicy="no-referrer"
+                    className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                  />
+                )}
+                <div className="flex-1 min-w-0">
+                  <label className="block text-xs font-medium text-[#172033] mb-1">
+                    Product Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={140}
+                    value={quickProdForm.name}
+                    onChange={(e) => setQuickProdForm({ ...quickProdForm, name: e.target.value })}
+                    placeholder="e.g. Maggi Noodles 70g"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#15803D]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#172033] mb-1">Barcode</label>
+                  <input
+                    type="text"
+                    maxLength={64}
+                    value={quickProdForm.barcode}
+                    onChange={(e) =>
+                      setQuickProdForm({ ...quickProdForm, barcode: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#172033] mb-1">Category</label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={quickProdForm.categoryName}
+                    onChange={(e) =>
+                      setQuickProdForm({ ...quickProdForm, categoryName: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#172033] mb-1">
+                    Sell Price (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    autoFocus
+                    min="0.01"
+                    step="0.01"
+                    value={quickProdForm.sellingRs}
+                    onChange={(e) =>
+                      setQuickProdForm({ ...quickProdForm, sellingRs: e.target.value })
+                    }
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 text-sm font-mono font-bold border border-slate-200 rounded-lg focus:outline-none focus:border-[#15803D]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#172033] mb-1">Stock</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    value={quickProdForm.stock}
+                    onChange={(e) => setQuickProdForm({ ...quickProdForm, stock: e.target.value })}
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#172033] mb-1">Unit</label>
+                  <select
+                    value={quickProdForm.unit}
+                    onChange={(e) =>
+                      setQuickProdForm({ ...quickProdForm, unit: e.target.value as ProductUnit })
+                    }
+                    className="w-full px-2 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+                  >
+                    {PRODUCT_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <button
                 type="submit"
-                className="w-full py-2.5 text-xs font-semibold text-white bg-[#15803D] hover:bg-[#166534] rounded-lg cursor-pointer"
+                disabled={quickProdSaving || quickProdLoading}
+                className="w-full py-2.5 text-xs font-semibold text-white bg-[#15803D] hover:bg-[#166534] disabled:opacity-50 rounded-lg cursor-pointer"
               >
-                Add Item to Bill
+                {quickProdSaving ? 'Saving...' : 'Save Product & Add to Bill'}
               </button>
             </form>
           </div>

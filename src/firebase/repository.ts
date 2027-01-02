@@ -11,6 +11,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './config';
 import type {
@@ -452,6 +453,150 @@ export async function adjustProductStock(
         createdAt: serverTimestamp(),
       });
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export interface BatchImportResult {
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  categoriesCreatedCount: number;
+}
+
+export async function batchImportProducts(params: {
+  shopId: string;
+  items: Array<ProductInput & { existingProductId?: string }>;
+  existingCategories: Array<{ id: string; name: string }>;
+  duplicateMode: 'skip' | 'update';
+  onProgress?: (done: number, total: number) => void;
+}): Promise<BatchImportResult> {
+  const uid = requireUid();
+  const path = `shops/${params.shopId}/products`;
+  const result: BatchImportResult = {
+    createdCount: 0,
+    updatedCount: 0,
+    skippedCount: 0,
+    categoriesCreatedCount: 0,
+  };
+
+  // Deduplicate existing category lookup (case-insensitive)
+  const categoryMap = new Map<string, string>();
+  for (const cat of params.existingCategories) {
+    categoryMap.set(cat.name.trim().toLowerCase(), cat.id);
+  }
+
+  // Collect any new categories needed (respecting maxLen 60)
+  const pendingCategories: Array<{ id: string; name: string; key: string }> = [];
+  for (const item of params.items) {
+    const cleanCat = cleanStr(item.categoryName || 'General', 60) || 'General';
+    const key = cleanCat.toLowerCase();
+    if (!categoryMap.has(key)) {
+      const catId = makeDocId('cat');
+      categoryMap.set(key, catId);
+      pendingCategories.push({ id: catId, name: cleanCat, key });
+    }
+  }
+
+  type Op = { kind: 'cat'; id: string; name: string } | { kind: 'create'; data: Record<string, unknown>; id: string } | { kind: 'update'; id: string; data: Record<string, unknown> };
+  const ops: Op[] = [];
+
+  for (const cat of pendingCategories) {
+    ops.push({ kind: 'cat', id: cat.id, name: cat.name });
+  }
+
+  for (const input of params.items) {
+    const name = cleanStr(input.name, 140);
+    if (!name) {
+      result.skippedCount++;
+      continue;
+    }
+
+    const catName = cleanStr(input.categoryName || 'General', 60) || 'General';
+    const categoryId = cleanStr(input.categoryId || categoryMap.get(catName.toLowerCase()) || '', 128);
+    const baseFields = {
+      name,
+      barcode: cleanStr(input.barcode, 64),
+      sku: cleanStr(input.sku, 64),
+      categoryId,
+      categoryName: catName,
+      brand: cleanStr(input.brand, 80),
+      purchasePricePaise: Math.min(1000000000, Math.max(0, Math.round(Number(input.purchasePricePaise) || 0))),
+      sellingPricePaise: Math.min(1000000000, Math.max(0, Math.round(Number(input.sellingPricePaise) || 0))),
+      mrpPaise: Math.min(1000000000, Math.max(0, Math.round(Number(input.mrpPaise) || 0))),
+      unit: input.unit,
+      currentStock: Math.min(10000000, Math.max(0, Number(input.currentStock) || 0)),
+      minStock: Math.min(10000000, Math.max(0, Number(input.minStock) || 0)),
+      gstRate: Math.min(28, Math.max(0, Number(input.gstRate) || 0)),
+      hsn: cleanStr(input.hsn, 20),
+      expiryDate: cleanStr(input.expiryDate, 20),
+      description: cleanStr(input.description, 400),
+      imageUrl: cleanStr(input.imageUrl, 500),
+    };
+
+    if (input.existingProductId) {
+      if (params.duplicateMode === 'update') {
+        ops.push({
+          kind: 'update',
+          id: input.existingProductId,
+          data: {
+            ...baseFields,
+            updatedAt: serverTimestamp(),
+          },
+        });
+        result.updatedCount++;
+      } else {
+        result.skippedCount++;
+      }
+    } else {
+      const prodId = makeDocId('prod');
+      ops.push({
+        kind: 'create',
+        id: prodId,
+        data: {
+          shopId: params.shopId,
+          ownerId: uid,
+          ...baseFields,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+      result.createdCount++;
+    }
+  }
+
+  result.categoriesCreatedCount = pendingCategories.length;
+
+  // Commit in chunks of 400 (Firestore hard limit is 500 writes/batch)
+  const CHUNK_SIZE = 400;
+  try {
+    let done = 0;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const chunk = ops.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        if (op.kind === 'cat') {
+          batch.set(doc(db, 'shops', params.shopId, 'categories', op.id), {
+            shopId: params.shopId,
+            ownerId: uid,
+            name: op.name,
+            description: '',
+            isDefault: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else if (op.kind === 'create') {
+          batch.set(doc(db, 'shops', params.shopId, 'products', op.id), op.data);
+        } else {
+          batch.update(doc(db, 'shops', params.shopId, 'products', op.id), op.data);
+        }
+      }
+      await batch.commit();
+      done += chunk.length;
+      params.onProgress?.(done, ops.length);
+    }
+    return result;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

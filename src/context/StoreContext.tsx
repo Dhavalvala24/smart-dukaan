@@ -207,7 +207,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     subscribeSub<Category>('categories', 60, setCategories, (a, b) =>
       a.name.localeCompare(b.name)
     );
-    subscribeSub<Product>('products', 250, setProducts, (a, b) =>
+    subscribeSub<Product>('products', 1000, setProducts, (a, b) =>
       a.name.localeCompare(b.name)
     );
     subscribeSub<Customer>('customers', 250, setCustomers, (a, b) =>

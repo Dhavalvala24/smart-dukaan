@@ -1,10 +1,14 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Download,
   Edit2,
+  ExternalLink,
   FolderPlus,
+  Globe,
   Layers,
+  Loader2,
   PackagePlus,
+  ScanBarcode,
   Search,
   Trash2,
   Upload,
@@ -29,6 +33,14 @@ import {
 } from '../types/models';
 import { getCategoryImage, STORE_ASSETS } from '../utils/assets';
 import { downloadCSV, formatINR, rupeesToPaise } from '../utils/money';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { BulkProductImportModal } from './BulkProductImportModal';
+import { OpenFoodFactsModal } from './OpenFoodFactsModal';
+import {
+  getQuickBarcodeSearchUrl,
+  lookupOpenFoodFactsByBarcode,
+  type OpenFoodFactsProduct,
+} from '../utils/openFoodFacts';
 
 interface Props {
   initialAction?: string;
@@ -92,12 +104,15 @@ export function ProductsView({ initialAction }: Props) {
   const [catName, setCatName] = useState('');
   const [catDesc, setCatDesc] = useState('');
 
-  // Bulk Stock Modal
+  // Bulk Stock, Bulk Import & Open Food Facts Modals
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [showBulkImportModal, setShowBulkImportModal] = useState(false);
+  const [showOnlineSearchModal, setShowOnlineSearchModal] = useState(false);
+  const [showFormBarcodeScanner, setShowFormBarcodeScanner] = useState(false);
+  const [lookingUpBarcode, setLookingUpBarcode] = useState(false);
+  const [barcodeLookupNote, setBarcodeLookupNote] = useState('');
   const [bulkEdits, setBulkEdits] = useState<Record<string, string>>({});
   const [savingBulk, setSavingBulk] = useState(false);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -120,18 +135,75 @@ export function ProductsView({ initialAction }: Props) {
     });
   }, [products, search, categoryFilter, sortBy]);
 
-  const openAddProduct = () => {
+  const openAddProduct = (prefill?: Partial<ProductFormState>, note = '') => {
     setEditingProduct(null);
+    setBarcodeLookupNote(note);
     setForm({
       ...EMPTY_FORM,
       categoryName: categories[0]?.name || 'Grocery',
       gstRate: activeShop?.defaultGstRate ?? 5,
+      ...prefill,
     });
     setShowProductModal(true);
   };
 
+  const openAddFromOpenFoodFacts = (item: OpenFoodFactsProduct) => {
+    openAddProduct(
+      {
+        name: item.name,
+        barcode: item.barcode,
+        categoryName: item.categoryName,
+        brand: item.brand,
+        unit: item.unit,
+        imageUrl: item.imageUrl,
+        mrpRs: item.mrpRs || '',
+        sellingRs: item.mrpRs || '',
+        currentStock: '1',
+      },
+      `Auto-filled from ${item.source} — just enter your price & stock.`
+    );
+  };
+
+  const handleFetchBarcodeDetails = async (barcodeVal: string) => {
+    const clean = barcodeVal.trim();
+    if (!clean) return;
+    setLookingUpBarcode(true);
+    setBarcodeLookupNote('');
+    try {
+      const hit = await lookupOpenFoodFactsByBarcode(clean);
+      if (hit) {
+        setForm((prev) => ({
+          ...prev,
+          barcode: hit.barcode || clean,
+          name: editingProduct ? prev.name || hit.name : hit.name,
+          brand: editingProduct ? prev.brand || hit.brand : hit.brand || prev.brand,
+          categoryName: editingProduct
+            ? prev.categoryName || hit.categoryName
+            : hit.categoryName,
+          unit: editingProduct ? prev.unit : hit.unit,
+          mrpRs: prev.mrpRs || hit.mrpRs || '',
+          sellingRs: prev.sellingRs || hit.mrpRs || '',
+          imageUrl: editingProduct ? prev.imageUrl || hit.imageUrl : hit.imageUrl,
+        }));
+        setBarcodeLookupNote(
+          `Auto-filled from ${hit.source} — review and enter price & stock.`
+        );
+        pushToast(`Found "${hit.name}" on ${hit.source}!`, 'success');
+      } else {
+        setBarcodeLookupNote(
+          'Not found in open product databases — check QuickBarcodeSearch.com or enter manually.'
+        );
+      }
+    } catch {
+      setBarcodeLookupNote('Could not reach product databases right now.');
+    } finally {
+      setLookingUpBarcode(false);
+    }
+  };
+
   const openEditProduct = (p: Product) => {
     setEditingProduct(p);
+    setBarcodeLookupNote('');
     setForm({
       name: p.name,
       barcode: p.barcode || '',
@@ -240,50 +312,6 @@ export function ProductsView({ initialAction }: Props) {
     pushToast('Exported product catalog CSV.', 'success');
   };
 
-  const handleImportCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !activeShop) return;
-    try {
-      const text = await file.text();
-      const lines = text.split(/\r?\n/).filter((l) => l.trim());
-      if (lines.length < 2) {
-        pushToast('CSV must contain a header row and at least one product row.', 'error');
-        return;
-      }
-      let imported = 0;
-      for (let i = 1; i < Math.min(lines.length, 51); i++) {
-        const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-        if (!cols[0]) continue;
-        const unitRaw = (cols[8] || 'PCS') as ProductUnit;
-        const unit = PRODUCT_UNITS.includes(unitRaw) ? unitRaw : 'PCS';
-        const catNameVal = cols[1] || 'Grocery';
-        await createProduct(activeShop.id, {
-          name: cols[0],
-          categoryName: catNameVal,
-          brand: cols[2] || '',
-          barcode: cols[3] || '',
-          sku: cols[4] || '',
-          purchasePricePaise: rupeesToPaise(cols[5] || '0'),
-          sellingPricePaise: rupeesToPaise(cols[6] || '0'),
-          mrpPaise: rupeesToPaise(cols[7] || cols[6] || '0'),
-          unit,
-          currentStock: Math.max(0, parseFloat(cols[9] || '0') || 0),
-          minStock: Math.max(0, parseFloat(cols[10] || '5') || 5),
-          gstRate: Math.min(28, Math.max(0, parseFloat(cols[11] || '0') || 0)),
-          hsn: cols[12] || '',
-          expiryDate: cols[13] || '',
-          imageUrl: getCategoryImage(catNameVal),
-        });
-        imported++;
-      }
-      pushToast(`Imported ${imported} products from CSV.`, 'success');
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'CSV import failed.', 'error');
-    } finally {
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
-
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeShop || !catName.trim()) return;
@@ -371,20 +399,21 @@ export function ProductsView({ initialAction }: Props) {
 
           {activeTab === 'products' ? (
             <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv"
-                onChange={handleImportCSV}
-                className="hidden"
-              />
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => setShowOnlineSearchModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#15803D] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                Find Online
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBulkImportModal(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#172033] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
-                Import CSV
+                Bulk Add / CSV
               </button>
               <button
                 type="button"
@@ -411,7 +440,7 @@ export function ProductsView({ initialAction }: Props) {
               </button>
               <button
                 type="button"
-                onClick={openAddProduct}
+                onClick={() => openAddProduct()}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#15803D] hover:bg-[#166534] rounded-lg cursor-pointer whitespace-nowrap"
               >
                 <PackagePlus className="w-4 h-4" />
@@ -705,14 +734,54 @@ export function ProductsView({ initialAction }: Props) {
                   <label className="block text-xs font-medium text-[#172033] mb-1">
                     Barcode (EAN/UPC)
                   </label>
-                  <input
-                    type="text"
-                    maxLength={64}
-                    value={form.barcode}
-                    onChange={(e) => setForm({ ...form, barcode: e.target.value })}
-                    placeholder="8901234567890"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={64}
+                      value={form.barcode}
+                      onChange={(e) => setForm({ ...form, barcode: e.target.value })}
+                      placeholder="8901234567890"
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#15803D]"
+                    />
+                    <button
+                      type="button"
+                      disabled={lookingUpBarcode || !form.barcode.trim()}
+                      onClick={() => void handleFetchBarcodeDetails(form.barcode)}
+                      title="Auto-fill from Open Food Facts"
+                      className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-[#172033] bg-slate-50 border border-slate-200 hover:bg-slate-100 disabled:opacity-50 rounded-lg shrink-0 cursor-pointer"
+                    >
+                      {lookingUpBarcode ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#15803D]" />
+                      ) : (
+                        <Globe className="w-3.5 h-3.5 text-[#15803D]" />
+                      )}
+                      Fetch
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowFormBarcodeScanner(true)}
+                      title="Scan barcode with camera & auto-fill"
+                      className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-[#15803D] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg shrink-0 cursor-pointer"
+                    >
+                      <ScanBarcode className="w-4 h-4" />
+                      Scan
+                    </button>
+                  </div>
+                  {barcodeLookupNote && (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
+                      <p className="text-[11px] text-[#15803D]">{barcodeLookupNote}</p>
+                      {barcodeLookupNote.includes('QuickBarcodeSearch') && (
+                        <a
+                          href={getQuickBarcodeSearchUrl(form.barcode)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#172033] underline hover:text-[#15803D]"
+                        >
+                          Open <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[#172033] mb-1">SKU Code</label>
@@ -856,7 +925,26 @@ export function ProductsView({ initialAction }: Props) {
                 <label className="block text-xs font-medium text-[#172033] mb-1.5">
                   Product Visual
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {form.imageUrl &&
+                    !(
+                      [
+                        STORE_ASSETS.grocery,
+                        STORE_ASSETS.spices,
+                        STORE_ASSETS.dairy,
+                        STORE_ASSETS.snacks,
+                      ] as string[]
+                    ).includes(form.imageUrl) && (
+                      <div className="flex items-center gap-2 p-1.5 pr-3 border border-[#15803D] bg-[#15803D]/5 rounded-lg text-xs font-semibold text-[#15803D]">
+                        <img
+                          src={form.imageUrl}
+                          alt="Product photo"
+                          referrerPolicy="no-referrer"
+                          className="w-7 h-7 rounded object-cover"
+                        />
+                        Photo
+                      </div>
+                    )}
                   {[
                     { label: 'Grocery', url: STORE_ASSETS.grocery },
                     { label: 'Spices', url: STORE_ASSETS.spices },
@@ -1016,6 +1104,33 @@ export function ProductsView({ initialAction }: Props) {
           </div>
         </div>
       )}
+
+      {/* BULK ADD / IMPORT PRODUCTS MODAL */}
+      <BulkProductImportModal
+        open={showBulkImportModal}
+        onClose={() => setShowBulkImportModal(false)}
+      />
+
+      {/* OPEN FOOD FACTS SEARCH & SCAN MODAL */}
+      <OpenFoodFactsModal
+        open={showOnlineSearchModal}
+        existingProducts={products}
+        onClose={() => setShowOnlineSearchModal(false)}
+        onSelectProduct={openAddFromOpenFoodFacts}
+        onManualBarcode={(code) => openAddProduct({ barcode: code })}
+      />
+
+      {/* CAMERA BARCODE SCANNER FOR ADD/EDIT PRODUCT (AUTO-FILLS FROM OPEN FOOD FACTS) */}
+      <BarcodeScannerModal
+        open={showFormBarcodeScanner}
+        title="Scan Product Barcode"
+        onClose={() => setShowFormBarcodeScanner(false)}
+        onScan={(code) => {
+          setForm((prev) => ({ ...prev, barcode: code }));
+          setShowFormBarcodeScanner(false);
+          void handleFetchBarcodeDetails(code);
+        }}
+      />
     </div>
   );
 }
