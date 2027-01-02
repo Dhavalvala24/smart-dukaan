@@ -241,7 +241,7 @@ export function BarcodeScannerModal({
               <h3 className="text-sm font-bold text-[#172033]">{title}</h3>
               {continuous && typeof cartItemCount === 'number' && (
                 <p className="text-[11px] text-[#64748B]">
-                  {cartItemCount} {cartItemCount === 1 ? 'item' : 'items'} in bill · keep scanning
+                  {cartItemCount} {cartItemCount === 1 ? 'item' : 'items'} in bill · auto-closes after scan
                 </p>
               )}
             </div>

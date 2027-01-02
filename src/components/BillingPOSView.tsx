@@ -271,14 +271,9 @@ export function BillingPOSView({ initialAction, onSaleComplete }: Props) {
     addToCart(match, 1);
     playScanBeep('success');
     const nextQty = existingInCart ? Math.round((existingInCart.quantity + 1) * 1000) / 1000 : 1;
-    setLastScanFeedback({
-      code,
-      ok: true,
-      label: `Added ${match.name}`,
-      sublabel: `${formatINR(match.sellingPricePaise)} · Qty in bill: ${nextQty} ${match.unit}`,
-      at: Date.now(),
-    });
     pushToast(`Added ${match.name} (${nextQty} in bill)`, 'success');
+    setLastScanFeedback(null);
+    setShowBarcodeModal(false);
   };
 
   // Global USB / Bluetooth keyboard-wedge barcode scanner listener
