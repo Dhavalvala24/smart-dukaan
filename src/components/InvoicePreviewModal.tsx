@@ -8,7 +8,6 @@ import {
   MessageCircle,
   Printer,
   Receipt,
-  Share2,
   X,
 } from 'lucide-react';
 import type { Invoice, Shop } from '../types/models';
@@ -33,19 +32,12 @@ export function InvoicePreviewModal({ shop, invoice, onClose }: Props) {
   const [copied, setCopied] = useState(false);
   const [sharingPdf, setSharingPdf] = useState(false);
   const [downloadingType, setDownloadingType] = useState<'a4' | '80mm' | null>(null);
-  const [shareHint, setShareHint] = useState<'shared' | 'downloaded' | 'opened_chat' | null>(null);
+  const [shareHint, setShareHint] = useState<'shared' | 'downloaded' | null>(null);
 
   const normalizedPhone = normalizeWhatsAppPhone(whatsappPhone);
   const hasValidPhone = normalizedPhone.length >= 10;
   const hasIncompletePhone = whatsappPhone.replace(/\D/g, '').length > 0 && !hasValidPhone;
   const waUrl = buildWhatsAppInvoiceUrl(shop, invoice, whatsappPhone);
-
-  const handleOpenWhatsAppWithPhone = () => {
-    setShareHint('opened_chat');
-    // Download the selected PDF in the background so the user can attach it
-    // directly inside the opened WhatsApp chat without blocking the link navigation.
-    void handleDownloadPdf(formatMode);
-  };
 
   const handleCopySummary = async () => {
     const summary = `${shop.name} — Invoice ${invoice.invoiceNumber} (${formatReadableDate(
@@ -350,22 +342,6 @@ export function InvoicePreviewModal({ shop, invoice, onClose }: Props) {
         </div>
 
         {/* Share Feedback Banners */}
-        {shareHint === 'opened_chat' && hasValidPhone && (
-          <div className="px-6 py-2.5 bg-emerald-50 border-t border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
-            <span>
-              WhatsApp chat opened for <span className="font-mono font-semibold">+{normalizedPhone}</span>. Your {formatMode.toUpperCase()} PDF is downloaded — tap the clip icon in WhatsApp to attach and send the PDF file.
-            </span>
-            <a
-              href={waUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-white bg-[#15803D] hover:bg-[#166534] rounded-md whitespace-nowrap"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Open Chat Again
-            </a>
-          </div>
-        )}
         {shareHint === 'downloaded' && (
           <div className="px-6 py-2.5 bg-emerald-50 border-t border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
             <span>
@@ -389,7 +365,7 @@ export function InvoicePreviewModal({ shop, invoice, onClose }: Props) {
         )}
         {hasIncompletePhone && (
           <div className="px-6 py-2 bg-amber-50 border-t border-amber-200 text-xs text-amber-800">
-            Enter a valid 10-digit WhatsApp number (e.g. 9876543210) to open a chat directly with that customer.
+            Enter a valid 10-digit WhatsApp number (e.g. 9876543210) to target that customer&apos;s chat.
           </div>
         )}
 
@@ -409,29 +385,16 @@ export function InvoicePreviewModal({ shop, invoice, onClose }: Props) {
               type="button"
               disabled={sharingPdf}
               onClick={handleSharePdfOnWhatsApp}
-              title="Attach the real PDF file via device share menu (or download on desktop)"
+              title="Share the real PDF file on WhatsApp"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               {sharingPdf ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Share2 className="w-4 h-4" />
-              )}
-              {sharingPdf ? 'Preparing PDF...' : `Send ${formatMode.toUpperCase()} PDF`}
-            </button>
-            {hasValidPhone && (
-              <a
-                href={waUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={handleOpenWhatsAppWithPhone}
-                title="Open WhatsApp chat directly to this number and download the PDF to attach"
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#15803D] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap"
-              >
                 <MessageCircle className="w-4 h-4" />
-                Open Chat
-              </a>
-            )}
+              )}
+              {sharingPdf ? 'Preparing PDF...' : `Share ${formatMode.toUpperCase()} PDF on WhatsApp`}
+            </button>
             <button
               type="button"
               onClick={handleCopySummary}
